@@ -1,0 +1,3 @@
+{
+  "extends": "@fleeko/typescript-config/base.json"
+}

@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: ["master"]
+#   pull_request:
+#     types: [opened, synchronize]
+
+env:
+  ECR_NAMESPACE: fleeko
+  ECR_KEYCLOAK_REPO: keycloak
+  ECR_BASE_URL: ${{ vars.AWS_ACCOUNT_ID }}.dkr.ecr.${{ vars.AWS_REGION }}.amazonaws.com
+
+jobs:
+  build:
+    name: Build and Test
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # Required for OIDC
+      contents: read
+    # To use Remote Caching, uncomment the next lines and follow the steps below.
+    # env:
+    #  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+    #  TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: pnpm/action-setup@v3
+        with:
+          version: 8
+
+      - name: Setup Node.js environment
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: "pnpm"
+
+      - name: Install Turbo CLI
+        run: pnpm add -g turbo
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Build
+        run: turbo  build-keycloak-theme --filter=authentication-theme
+
+      #   - name: Build docker image
+      #     run: cd apps/authentication-theme  && docker build -t fleeko/authentication-theme:latest .
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v2
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_TO_ASSUME}}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, tag, and push image to Amazon ECR
+        run: |
+          cd apps/authentication-theme
+          IMAGE_TAG=latest
+          docker build -t $ECR_NAMESPACE/$ECR_KEYCLOAK_REPO:$IMAGE_TAG .
+          docker tag $ECR_NAMESPACE/$ECR_KEYCLOAK_REPO:$IMAGE_TAG ${ECR_BASE_URL}/${ECR_NAMESPACE}/${ECR_KEYCLOAK_REPO}:$IMAGE_TAG
+          docker push ${ECR_BASE_URL}/${ECR_NAMESPACE}/${ECR_KEYCLOAK_REPO}:$IMAGE_TAG
